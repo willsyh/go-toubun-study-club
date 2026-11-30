@@ -33,8 +33,8 @@ Saat development, secret bawaan dipakai kalau belum diisi. Mode production (`npm
 | `/call` | Call & Chat: layar telepon gelap, suara tutor lewat speech synthesis browser, bicara lewat mikrofon (Chrome/Edge) atau ketik di tab Message |
 | `/language` | Nino's Language Class: latihan terjemahan Jepang, Indonesia, Spanyol dengan XP dan nyawa |
 | `/exams`, `/exams/drill` | Exam Library (44 ujian dari seluruh dunia, pencarian dan filter) dan Exam Drill (timer, nomor soal, tandai untuk review, helper tutor yang menjelaskan jawaban salah) |
-| `/chat` | Chat klasik. Pilih tutor, lampirkan file, salin jawaban atau simpan ke Notes |
-| `/notes` | Catatan dengan pencarian dan simpan otomatis |
+| `/chat` | Chat klasik. Kirim foto (thumbnail), PDF dan dokumen. Soal persamaan linear (mis. `2x + 5 = 17`) dijawab langkah demi langkah dengan rumus matematika, lalu bisa dibuat **video pelajaran** (animasi + tutor di pojok, narasi opsional) atau **kuis** 5 soal. Tutor otomatis mengingat info seperti "my algebra test is on friday" (chip "Itsuki will remember this"), panel Notes di samping chat dengan unduhan |
+| `/notes` | Catatan dengan pencarian, simpan otomatis, link "From ..." ke chat asal, unduh semua catatan (.md) |
 | `/memory` | Fakta tentang dirimu yang dipakai tutor |
 | `/account` | Ganti password, unduh backup, hapus data lokal, hapus akun |
 | `/privacy` | Penjelasan data apa saja yang disimpan |
@@ -57,7 +57,7 @@ Settings (AI, Character, Voice, Appearance, Storage; 13 bahasa suara) bisa dibuk
 
 ## Yang belum terhubung
 
-- **AI:** balasan tutor masih contoh (ada label "Demo reply"). Ganti fungsi `scheduleReply` di [src/components/chat/chat-view.tsx](src/components/chat/chat-view.tsx) dengan panggilan ke endpoint AI. Untuk layar Study/Read/Call, ganti `studyReply` di [src/lib/studio/demo-brain.ts](src/lib/studio/demo-brain.ts); saat ini ia mengenali beberapa topik contoh (matriks, termodinamika, kinematika, polinomial, grafik, Napoleon). Kepribadian tiap tutor ada di [src/lib/tutors.ts](src/lib/tutors.ts).
+- **AI:** balasan tutor masih contoh (ada label "Demo reply"). Ganti fungsi `composeReply` di [src/components/chat/chat-view.tsx](src/components/chat/chat-view.tsx) dengan panggilan ke endpoint AI. Untuk layar Study/Read/Call, ganti `studyReply` di [src/lib/studio/demo-brain.ts](src/lib/studio/demo-brain.ts); saat ini ia mengenali beberapa topik contoh (matriks, termodinamika, kinematika, polinomial, grafik, Napoleon). Kepribadian tiap tutor ada di [src/lib/tutors.ts](src/lib/tutors.ts).
 - **Email:** link reset password masih dicetak di terminal server. Sambungkan pengirim email di [src/app/api/auth/forgot/route.ts](src/app/api/auth/forgot/route.ts).
 - **Google sign-in:** isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET`, lalu daftarkan `<APP_URL>/api/auth/google/callback` sebagai redirect URI di Google Cloud Console.
 - **Plan / langganan:** tombolnya baru menampilkan "coming soon".

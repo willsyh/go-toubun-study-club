@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { Lesson } from "./lesson";
 import type { TutorId } from "./tutors";
 
 /**
@@ -8,7 +9,13 @@ import type { TutorId } from "./tutors";
  * they never leave this browser. Each collection is a small reactive store.
  */
 
-export type Attachment = { name: string; size: number; type: string };
+export type Attachment = {
+  name: string;
+  size: number;
+  type: string;
+  /** Small JPEG data URL for photos, so the chat can show a thumbnail. */
+  preview?: string;
+};
 
 export type Message = {
   id: string;
@@ -17,6 +24,10 @@ export type Message = {
   attachments?: Attachment[];
   /** True for placeholder replies written while no AI is connected. */
   demo?: boolean;
+  /** A worked, step-by-step solution (rendered with math instead of `text`). */
+  lesson?: Lesson;
+  /** Memory items saved from the question this message answers. */
+  remembered?: string[];
   createdAt: number;
 };
 
@@ -33,6 +44,10 @@ export type Note = {
   id: string;
   title: string;
   body: string;
+  /** Rendered version of a saved step-by-step answer; dropped once the body is edited by hand. */
+  lesson?: Lesson;
+  /** Where the note came from, for the "From …" link. */
+  source?: { chatId: string; question: string };
   createdAt: number;
   updatedAt: number;
 };

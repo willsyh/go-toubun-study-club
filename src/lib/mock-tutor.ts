@@ -44,7 +44,7 @@ export function createReply(opts: {
     );
   }
   if (memory.length) {
-    parts.push(`I remember you told me: “${pick(memory, seed)}”. I'll keep that in mind.`);
+    parts.push(`I remember you told me: “${pick(memory, seed).replace(/\.$/, "")}”. I'll keep that in mind.`);
   }
 
   const steps = tutor.steps(topic).map((s, i) => `${i + 1}. ${s}`);

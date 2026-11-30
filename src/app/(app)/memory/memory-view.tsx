@@ -2,6 +2,7 @@
 
 import { Bookmark, Trash } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { MemorySwitch } from "@/components/chat/memory-dialog";
 import { newId, update, useCollection } from "@/lib/local-store";
 
 const EXAMPLES = [
@@ -31,7 +32,11 @@ export function MemoryView() {
           chat.
         </p>
 
-        <form onSubmit={add} className="mt-6 flex gap-2">
+        <div className="mt-6">
+          <MemorySwitch label="Let your tutors remember things you mention in chat" />
+        </div>
+
+        <form onSubmit={add} className="mt-4 flex gap-2">
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, FileText, NotebookPen } from "lucide-react";
+import { Bookmark, Check, ClipboardCheck, ClipboardList, Copy, NotebookPen, RefreshCw, Video } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PortraitView, TutorAvatar } from "@/components/app/tutor-avatar";
@@ -14,11 +14,19 @@ import {
   type Chat,
   type Message,
 } from "@/lib/local-store";
+import { findEquation, lessonText, solve } from "@/lib/lesson";
+import { detectFacts } from "@/lib/memory-detect";
 import { createReply } from "@/lib/mock-tutor";
 import { setPref, usePref } from "@/lib/prefs";
 import { DEFAULT_TUTOR, getTutor, type Tutor, type TutorId } from "@/lib/tutors";
 import { CharacterSelect } from "./character-select";
+import { AttachmentChip } from "./attachments";
 import { Composer } from "./composer";
+import { LessonBody, lessonBlocks } from "./lesson-body";
+import { LessonQuiz } from "./lesson-quiz";
+import { LessonVideo } from "./lesson-video";
+import { MemoryDialog, useMemoryOn } from "./memory-dialog";
+import { NotesPanel } from "./notes-panel";
 
 const DISCLAIMER = "Answers can be wrong. Check anything important.";
 
@@ -39,6 +47,7 @@ function NewChat() {
   const router = useRouter();
   const tutorId = usePref<TutorId>("gt:tutor", DEFAULT_TUTOR);
   const tutor = getTutor(tutorId);
+  const memoryOn = useMemoryOn();
   // Every new session starts on the character select; the last pick is preselected.
   const [picking, setPicking] = useState(true);
 
@@ -55,6 +64,7 @@ function NewChat() {
   }
 
   function start(text: string, attachments: Attachment[]) {
+    const remembered = memoryOn ? remember(text) : [];
     const now = Date.now();
     const chat: Chat = {
       id: newId(),
@@ -66,7 +76,7 @@ function NewChat() {
     };
     update("chats", (list) => [...list, chat]);
     router.push(`/chat?c=${chat.id}`);
-    scheduleReply(chat.id);
+    scheduleReply(chat.id, { remembered });
   }
 
   return (
@@ -98,12 +108,17 @@ function Conversation({ chat }: { chat: Chat }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const typing = useTyping(chat.id);
   const speaking = useSpeaking(chat.id);
+  const memoryOn = useMemoryOn();
+  const [panel, setPanel] = useState<"notes" | null>(null);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const lastTutorId = [...chat.messages].reverse().find((m) => m.role === "tutor")?.id;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [chat.messages.length, typing]);
 
   function send(text: string, attachments: Attachment[]) {
+    const remembered = memoryOn ? remember(text) : [];
     update("chats", (list) =>
       list.map((c) =>
         c.id === chat.id
@@ -111,7 +126,14 @@ function Conversation({ chat }: { chat: Chat }) {
           : c,
       ),
     );
-    scheduleReply(chat.id);
+    scheduleReply(chat.id, { remembered });
+  }
+
+  function regenerate(message: Message) {
+    update("chats", (list) =>
+      list.map((c) => (c.id === chat.id ? { ...c, messages: c.messages.filter((m) => m.id !== message.id) } : c)),
+    );
+    scheduleReply(chat.id, { remembered: message.remembered, fresh: true });
   }
 
   return (
@@ -121,12 +143,22 @@ function Conversation({ chat }: { chat: Chat }) {
         <div className="mx-auto w-full max-w-3xl pt-2 pb-8">
           <div className="mb-6 flex items-center gap-3 border-b border-line pb-4">
             <TutorAvatar tutor={tutor} size={40} talking={speaking} />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="font-semibold text-ink">{tutor.name}</p>
               <p className="truncate text-sm text-muted">
                 {speaking ? `${tutor.name} is explaining…` : typing ? `${tutor.name} is thinking…` : tutor.role}
               </p>
             </div>
+            <HeaderButton label={`What ${tutor.name} remembers`} onClick={() => setMemoryOpen(true)}>
+              <Bookmark className="size-4" />
+            </HeaderButton>
+            <HeaderButton
+              label={panel === "notes" ? "Hide notes" : "Notes"}
+              active={panel === "notes"}
+              onClick={() => setPanel((p) => (p === "notes" ? null : "notes"))}
+            >
+              <NotebookPen className="size-4" />
+            </HeaderButton>
           </div>
           <ul className="space-y-6">
             {chat.messages.map((m) => (
@@ -134,7 +166,13 @@ function Conversation({ chat }: { chat: Chat }) {
                 {m.role === "user" ? (
                   <UserBubble message={m} />
                 ) : (
-                  <TutorMessage message={m} chat={chat} animate={freshReplies.has(m.id)} />
+                  <TutorMessage
+                    message={m}
+                    chat={chat}
+                    animate={freshReplies.has(m.id)}
+                    onRegenerate={m.id === lastTutorId && !typing ? () => regenerate(m) : undefined}
+                    onShowMemory={() => setMemoryOpen(true)}
+                  />
                 )}
               </li>
             ))}
@@ -159,8 +197,40 @@ function Conversation({ chat }: { chat: Chat }) {
         </div>
       </div>
     </div>
-    {tutor.portrait && <TeachingStage tutor={tutor} talking={speaking} thinking={typing} />}
+    {panel === "notes" ? (
+      <NotesPanel onClose={() => setPanel(null)} />
+    ) : (
+      tutor.portrait && <TeachingStage tutor={tutor} talking={speaking} thinking={typing} />
+    )}
+    <MemoryDialog tutor={tutor} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
     </div>
+  );
+}
+
+function HeaderButton({
+  label,
+  active = false,
+  onClick,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      aria-pressed={active}
+      className={`inline-flex size-9 items-center justify-center rounded-full border border-line text-ink-soft transition hover:bg-hover hover:text-ink ${
+        active ? "bg-hover text-ink" : ""
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -198,7 +268,15 @@ function TeachingStage({ tutor, talking, thinking }: { tutor: Tutor; talking: bo
 function UserBubble({ message }: { message: Message }) {
   return (
     <div className="flex flex-col items-end gap-2">
-      {message.attachments?.length ? <AttachmentList items={message.attachments} /> : null}
+      {message.attachments?.length ? (
+        <ul className="flex max-w-[85%] flex-wrap justify-end gap-2">
+          {message.attachments.map((a, i) => (
+            <li key={`${a.name}-${i}`}>
+              <AttachmentChip item={a} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {message.text && (
         <p className="max-w-[85%] rounded-3xl bg-bubble px-5 py-3 text-[17px] leading-relaxed whitespace-pre-wrap text-ink">
           {message.text}
@@ -208,14 +286,31 @@ function UserBubble({ message }: { message: Message }) {
   );
 }
 
-function TutorMessage({ message, chat, animate }: { message: Message; chat: Chat; animate: boolean }) {
+function TutorMessage({
+  message,
+  chat,
+  animate,
+  onRegenerate,
+  onShowMemory,
+}: {
+  message: Message;
+  chat: Chat;
+  animate: boolean;
+  onRegenerate?: () => void;
+  onShowMemory: () => void;
+}) {
   const tutor = getTutor(chat.tutorId);
-  const shown = useTypewriter(message.text, animate);
+  const { lesson } = message;
+  // Plain replies type out; worked solutions reveal one step at a time.
+  const shown = useTypewriter(lesson ? "" : message.text, animate && !lesson);
+  const blocks = useReveal(lesson ? lessonBlocks(lesson) : 0, animate && !!lesson);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
-  const done = shown.length >= message.text.length;
+  const [extra, setExtra] = useState<"video" | "quiz" | null>(null);
+  const done = lesson ? blocks >= lessonBlocks(lesson) : shown.length >= message.text.length;
   const talking = animate && !done;
   const endRef = useRef<HTMLSpanElement>(null);
+  const extraRef = useRef<HTMLDivElement>(null);
 
   // While the reply is being "spoken", animate the tutor's mouth and keep the text in view.
   useEffect(() => {
@@ -227,7 +322,11 @@ function TutorMessage({ message, chat, animate }: { message: Message; chat: Chat
   useEffect(() => {
     if (talking) endRef.current?.scrollIntoView({ block: "nearest" });
     if (animate && done) freshReplies.delete(message.id);
-  }, [shown, talking, animate, done, message.id]);
+  }, [shown, blocks, talking, animate, done, message.id]);
+
+  useEffect(() => {
+    if (extra) extraRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [extra]);
 
   async function copy() {
     try {
@@ -239,9 +338,23 @@ function TutorMessage({ message, chat, animate }: { message: Message; chat: Chat
 
   function saveToNotes() {
     const now = Date.now();
+    const at = chat.messages.findIndex((m) => m.id === message.id);
+    const question = chat.messages
+      .slice(0, at)
+      .reverse()
+      .find((m) => m.role === "user");
+    const asked = question?.text || question?.attachments?.[0]?.name || chat.title;
     update("notes", (notes) => [
       ...notes,
-      { id: newId(), title: chat.title, body: `${tutor.name}:\n${message.text}`, createdAt: now, updatedAt: now },
+      {
+        id: newId(),
+        title: lesson ? lesson.topic : chat.title,
+        body: lesson ? message.text : `${tutor.name}:\n${message.text}`,
+        lesson,
+        source: { chatId: chat.id, question: asked.length > 60 ? `${asked.slice(0, 57)}…` : asked },
+        createdAt: now,
+        updatedAt: now,
+      },
     ]);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
@@ -251,27 +364,80 @@ function TutorMessage({ message, chat, animate }: { message: Message; chat: Chat
     <div className="flex gap-3">
       <TutorAvatar tutor={tutor} size={32} talking={talking} />
       <div className="min-w-0 flex-1 pt-1">
-        <p className="text-[17px] leading-relaxed whitespace-pre-wrap text-ink">
-          {shown}
-          <span ref={endRef} />
-        </p>
+        {lesson ? (
+          <LessonBody lesson={lesson} shown={blocks} />
+        ) : (
+          <p className="text-[17px] leading-relaxed whitespace-pre-wrap text-ink">{shown}</p>
+        )}
+        <span ref={endRef} />
+        {done && message.remembered?.length ? (
+          <div>
+            <button
+              type="button"
+              onClick={onShowMemory}
+              title={message.remembered.join("\n")}
+              className="fade-in mt-2 inline-flex items-center gap-1.5 rounded-md bg-bubble px-2.5 py-1 text-xs text-ink-soft hover:text-ink"
+            >
+              <Bookmark className="size-3.5" /> {tutor.name} will remember this
+            </button>
+          </div>
+        ) : null}
         {done && (
-          <div className="mt-2 flex items-center gap-1 text-muted">
+          <div className="fade-in mt-3 flex flex-wrap items-center gap-1.5 text-muted">
+            {lesson && (
+              <>
+                <PillButton active={extra === "video"} onClick={() => setExtra((x) => (x === "video" ? null : "video"))}>
+                  <Video className="size-4" /> Create video
+                </PillButton>
+                <PillButton active={extra === "quiz"} onClick={() => setExtra((x) => (x === "quiz" ? null : "quiz"))}>
+                  <ClipboardCheck className="size-4" /> Create quiz
+                </PillButton>
+              </>
+            )}
             <ActionButton label={copied ? "Copied" : "Copy"} onClick={copy}>
               {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
             </ActionButton>
             <ActionButton label={saved ? "Saved to notes" : "Save to notes"} onClick={saveToNotes}>
-              {saved ? <Check className="size-4" /> : <NotebookPen className="size-4" />}
+              {saved ? <Check className="size-4" /> : <ClipboardList className="size-4" />}
             </ActionButton>
-            {message.demo && (
+            {onRegenerate && (
+              <ActionButton label="Regenerate" onClick={onRegenerate}>
+                <RefreshCw className="size-4" />
+              </ActionButton>
+            )}
+            {message.demo && !lesson && (
               <span className="ml-2 rounded-full border border-line px-2 py-0.5 text-xs">
                 Demo reply · AI not connected yet
               </span>
             )}
           </div>
         )}
+        {lesson && extra && (
+          <div ref={extraRef} className="fade-up mt-4">
+            {extra === "video" ? (
+              <LessonVideo lesson={lesson} tutor={tutor} />
+            ) : (
+              <LessonQuiz lesson={lesson} tutor={tutor} seed={hashId(message.id)} />
+            )}
+          </div>
+        )}
       </div>
     </div>
+  );
+}
+
+function PillButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm font-medium text-ink transition hover:bg-hover ${
+        active ? "border-line-strong bg-hover" : "border-line"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -286,20 +452,6 @@ function ActionButton({ label, onClick, children }: { label: string; onClick: ()
     >
       {children}
     </button>
-  );
-}
-
-function AttachmentList({ items }: { items: Attachment[] }) {
-  return (
-    <ul className="flex max-w-[85%] flex-wrap justify-end gap-2">
-      {items.map((a, i) => (
-        <li key={`${a.name}-${i}`} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm text-ink">
-          <FileText className="size-4 text-muted" />
-          <span className="max-w-48 truncate">{a.name}</span>
-          <span className="text-muted">{formatSize(a.size)}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -325,12 +477,6 @@ function userMessage(text: string, attachments: Attachment[]): Message {
 function makeTitle(text: string, attachments: Attachment[]) {
   const base = text.replace(/\s+/g, " ").trim() || attachments[0]?.name || "New chat";
   return base.length > 48 ? `${base.slice(0, 45).trimEnd()}…` : base;
-}
-
-function formatSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** Chats currently waiting for a reply; module-level so the typing dots survive navigation. */
@@ -375,29 +521,92 @@ function useSpeaking(chatId: string) {
   );
 }
 
-/**
- * Writes the tutor's reply after a short "typing" pause.
- * This is the one place to swap for a real AI call later.
- */
-function scheduleReply(chatId: string) {
+/** Saves new facts from the student's message to memory; returns their texts. */
+function remember(text: string): string[] {
+  const facts = detectFacts(text);
+  if (!facts.length) return [];
+  const known = new Set(getCollection("memory").map((m) => m.text.toLowerCase()));
+  const fresh = facts.filter((f) => !known.has(f.text.toLowerCase()));
+  if (fresh.length) {
+    update("memory", (list) => [
+      ...list,
+      ...fresh.map((f) => ({ id: newId(), text: f.text, createdAt: Date.now() })),
+    ]);
+  }
+  return facts.map((f) => f.text);
+}
+
+function hashId(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return h;
+}
+
+/** `fresh` asks for a differently worded reply (Regenerate). */
+type ReplyOptions = { remembered?: string[]; fresh?: boolean };
+
+/** Picks what the demo tutor says. This is the one place to swap for a real AI call later. */
+function composeReply(chat: Chat, opts: ReplyOptions): Omit<Message, "id" | "createdAt"> {
+  const tutor = getTutor(chat.tutorId);
+  const question = [...chat.messages].reverse().find((m) => m.role === "user");
+  const asked = question?.text ?? "";
+  const remembered = opts.remembered?.length ? opts.remembered : undefined;
+
+  const eq = findEquation(asked);
+  if (eq) {
+    const lesson = solve(eq, opts.fresh ? Math.floor(Math.random() * 1000) : hashId(asked));
+    return { role: "tutor", text: lessonText(lesson), lesson, remembered, demo: true };
+  }
+
+  const hasPhoto = question?.attachments?.some((a) => a.type.startsWith("image/"));
+  if (hasPhoto) {
+    return {
+      role: "tutor",
+      text: "I can see your photo, but I can't read pictures yet in demo mode. Type the problem for me, for example “2x + 5 = 17”, and I'll solve it step by step.",
+      remembered,
+      demo: true,
+    };
+  }
+
+  // A short statement that only told us something about the student: just acknowledge it.
+  const followUp = detectFacts(asked).find((f) => f.followUp)?.followUp;
+  if (followUp && !asked.includes("?") && asked.length < 120) {
+    return { role: "tutor", text: followUp, remembered, demo: true };
+  }
+
+  const text = createReply({
+    tutor,
+    question: asked,
+    attachmentNames: question?.attachments?.map((a) => a.name) ?? [],
+    memory: getCollection("memory").map((m) => m.text),
+  });
+  return { role: "tutor", text, remembered, demo: true };
+}
+
+/** Writes the tutor's reply after a short "thinking" pause. */
+function scheduleReply(chatId: string, opts: ReplyOptions = {}) {
   setTyping(chatId, true);
   setTimeout(() => {
     const chat = getCollection("chats").find((c) => c.id === chatId);
     if (!chat) return setTyping(chatId, false);
-    const question = [...chat.messages].reverse().find((m) => m.role === "user");
-    const text = createReply({
-      tutor: getTutor(chat.tutorId),
-      question: question?.text ?? "",
-      attachmentNames: question?.attachments?.map((a) => a.name) ?? [],
-      memory: getCollection("memory").map((m) => m.text),
-    });
-    const reply: Message = { id: newId(), role: "tutor", text, demo: true, createdAt: Date.now() };
+    const reply: Message = { ...composeReply(chat, opts), id: newId(), createdAt: Date.now() };
     freshReplies.add(reply.id);
     update("chats", (list) =>
       list.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, reply], updatedAt: Date.now() } : c)),
     );
     setTyping(chatId, false);
   }, 900 + Math.random() * 600);
+}
+
+/** Shows `total` blocks one after another for fresh replies (all at once otherwise). */
+function useReveal(total: number, animate: boolean) {
+  const [count, setCount] = useState(animate ? 0 : total);
+  useEffect(() => {
+    if (count >= total) return;
+    const id = setTimeout(() => setCount((c) => c + 1), count === 0 ? 150 : 750);
+    return () => clearTimeout(id);
+  }, [count, total]);
+  return count;
 }
 
 /** Reveals text a few characters at a time for freshly written replies. */

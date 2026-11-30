@@ -1,12 +1,16 @@
 "use client";
 
-import { ArrowLeft, Plus, Search, Trash } from "lucide-react";
+import { ArrowLeft, Download, Plus, Search, Trash } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import { LessonBody } from "@/components/chat/lesson-body";
 import { newId, update, useCollection, type Note } from "@/lib/local-store";
+import { downloadNotes } from "@/lib/notes-export";
 
 export function NotesView() {
   const notes = useCollection("notes");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(useSearchParams().get("n"));
   const [query, setQuery] = useState("");
 
   const sorted = useMemo(() => {
@@ -25,7 +29,14 @@ export function NotesView() {
   }
 
   function edit(id: string, patch: Partial<Pick<Note, "title" | "body">>) {
-    update("notes", (list) => list.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n)));
+    update("notes", (list) =>
+      list.map((n) => {
+        if (n.id !== id) return n;
+        // Once the body is edited by hand, the text is the source of truth, not the saved lesson.
+        const lesson = patch.body !== undefined ? undefined : n.lesson;
+        return { ...n, ...patch, lesson, updatedAt: Date.now() };
+      }),
+    );
   }
 
   function remove(id: string) {
@@ -41,13 +52,25 @@ export function NotesView() {
       >
         <div className="flex items-center justify-between px-4 pt-4 pb-3">
           <h1 className="text-2xl font-semibold text-ink">Notes</h1>
-          <button
-            type="button"
-            onClick={create}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-brand-fg hover:bg-brand-hover"
-          >
-            <Plus className="size-4" /> New note
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => downloadNotes(notes)}
+              disabled={notes.length === 0}
+              aria-label="Download notes"
+              title="Download notes (.md)"
+              className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-ink-soft hover:bg-hover disabled:opacity-40"
+            >
+              <Download className="size-4" />
+            </button>
+            <button
+              type="button"
+              onClick={create}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-brand-fg hover:bg-brand-hover"
+            >
+              <Plus className="size-4" /> New note
+            </button>
+          </div>
         </div>
         <div className="px-4 pb-3">
           <label className="flex items-center gap-2 rounded-lg border border-line px-3">
@@ -111,7 +134,7 @@ export function NotesView() {
                 </button>
               </div>
             </div>
-            <div className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col px-6 pb-8">
+            <div className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-8">
               <input
                 value={selected.title}
                 onChange={(e) => edit(selected.id, { title: e.target.value })}
@@ -119,12 +142,26 @@ export function NotesView() {
                 aria-label="Note title"
                 className="bg-transparent py-2 text-3xl font-semibold text-ink outline-none placeholder:text-muted/60"
               />
+              {selected.source && (
+                <p className="text-sm text-muted">
+                  From{" "}
+                  <Link href={`/chat?c=${selected.source.chatId}`} className="text-ink-soft underline underline-offset-2 hover:text-ink">
+                    {selected.source.question}
+                  </Link>
+                </p>
+              )}
+              {selected.lesson && (
+                <div className="mt-4 rounded-xl border border-line p-5">
+                  <LessonBody lesson={selected.lesson} />
+                  <p className="mt-4 text-xs text-muted">Editing the text below replaces this formatted version.</p>
+                </div>
+              )}
               <textarea
                 value={selected.body}
                 onChange={(e) => edit(selected.id, { body: e.target.value })}
                 placeholder="Start writing…"
                 aria-label="Note body"
-                className="mt-2 min-h-0 flex-1 resize-none bg-transparent text-[17px] leading-relaxed text-ink outline-none placeholder:text-muted"
+                className="mt-2 min-h-48 flex-1 resize-none bg-transparent text-[17px] leading-relaxed text-ink outline-none placeholder:text-muted"
               />
             </div>
           </>

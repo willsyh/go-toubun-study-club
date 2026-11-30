@@ -1,10 +1,35 @@
 "use client";
 
-import { ArrowUp, FileText, Paperclip, X } from "lucide-react";
+import { ArrowUp, Paperclip } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Attachment } from "@/lib/local-store";
+import { AttachmentChip } from "./attachments";
 
 const MAX_FILES = 5;
+const ACCEPT = "image/*,.pdf,.doc,.docx,.txt,.md,.ppt,.pptx,.xls,.xlsx,.csv";
+
+/** Shrinks a photo to a small JPEG data URL for the chat thumbnail. */
+async function thumbnail(file: File): Promise<string | undefined> {
+  if (!file.type.startsWith("image/")) return undefined;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 240 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return canvas.toDataURL("image/jpeg", 0.75);
+  } catch {
+    return undefined;
+  }
+}
+
+async function toAttachments(files: File[]): Promise<Attachment[]> {
+  return Promise.all(
+    files.map(async (f) => ({ name: f.name || "Photo.png", size: f.size, type: f.type, preview: await thumbnail(f) })),
+  );
+}
 
 export function Composer({
   onSend,
@@ -19,6 +44,7 @@ export function Composer({
 }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [dragging, setDragging] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const canSend = !disabled && (text.trim().length > 0 || files.length > 0);
@@ -28,6 +54,12 @@ export function Composer({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }
+
+  async function add(picked: File[]) {
+    if (!picked.length) return;
+    const items = await toAttachments(picked);
+    setFiles((list) => [...list, ...items].slice(0, MAX_FILES));
   }
 
   function send() {
@@ -46,24 +78,27 @@ export function Composer({
   }
 
   return (
-    <div className="w-full rounded-[28px] border border-line-strong bg-field shadow-[0_2px_10px_rgba(15,35,66,0.06)] transition focus-within:border-muted">
+    <div
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        void add(Array.from(e.dataTransfer.files));
+      }}
+      className={`w-full rounded-[28px] border bg-field shadow-[0_2px_10px_rgba(15,35,66,0.06)] transition focus-within:border-muted ${
+        dragging ? "border-brand ring-4 ring-brand/10" : "border-line-strong"
+      }`}
+    >
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2 px-4 pt-3">
           {files.map((f, i) => (
-            <li
-              key={`${f.name}-${i}`}
-              className="flex max-w-56 items-center gap-2 rounded-lg border border-line bg-bubble py-1.5 pr-1.5 pl-2.5 text-sm text-ink"
-            >
-              <FileText className="size-4 shrink-0 text-muted" />
-              <span className="truncate">{f.name}</span>
-              <button
-                type="button"
-                onClick={() => setFiles((list) => list.filter((_, j) => j !== i))}
-                aria-label={`Remove ${f.name}`}
-                className="rounded p-0.5 text-muted hover:bg-hover hover:text-ink"
-              >
-                <X className="size-3.5" />
-              </button>
+            <li key={`${f.name}-${i}`}>
+              <AttachmentChip item={f} onRemove={() => setFiles((list) => list.filter((_, j) => j !== i))} />
             </li>
           ))}
         </ul>
@@ -72,8 +107,8 @@ export function Composer({
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          aria-label="Attach files"
-          title="Attach files"
+          aria-label="Attach a photo or file"
+          title="Attach a photo, PDF or doc"
           disabled={files.length >= MAX_FILES}
           className="mb-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-hover disabled:opacity-40"
         >
@@ -84,9 +119,9 @@ export function Composer({
           type="file"
           multiple
           hidden
+          accept={ACCEPT}
           onChange={(e) => {
-            const picked = Array.from(e.target.files ?? []).map((f) => ({ name: f.name, size: f.size, type: f.type }));
-            setFiles((list) => [...list, ...picked].slice(0, MAX_FILES));
+            void add(Array.from(e.target.files ?? []));
             e.target.value = "";
           }}
         />
@@ -98,6 +133,13 @@ export function Composer({
           onChange={(e) => {
             setText(e.target.value);
             resize();
+          }}
+          onPaste={(e) => {
+            const pasted = Array.from(e.clipboardData.files);
+            if (pasted.length) {
+              e.preventDefault();
+              void add(pasted);
+            }
           }}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
