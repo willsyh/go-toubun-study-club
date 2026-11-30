@@ -14,7 +14,8 @@ export function TutorAvatar({
   talking?: boolean;
 }) {
   const ringStyle = ring ? { boxShadow: `0 0 0 3px var(--canvas), 0 0 0 5px ${tutor.color}` } : undefined;
-  if (tutor.portrait) {
+  const art = tutor.avatar ?? tutor.portrait;
+  if (art) {
     return (
       <span
         role="img"
@@ -22,7 +23,7 @@ export function TutorAvatar({
         className="relative inline-block shrink-0 overflow-hidden rounded-full"
         style={{ width: size, height: size, ...ringStyle }}
       >
-        <PortraitView portrait={tutor.portrait} crop={tutor.portrait.face} talking={talking} sizePx={size} />
+        <PortraitView portrait={art} crop={art.face} talking={talking} sizePx={size} />
       </span>
     );
   }

@@ -36,6 +36,8 @@ export type Tutor = {
   color: string;
   /** Teaching panel and round avatar. */
   portrait?: Portrait;
+  /** Round chat avatar art, when it should differ from `portrait` (uses its `face` crop). */
+  avatar?: Portrait;
   /** Character-select card art, when it should differ from `portrait`. */
   cardArt?: Portrait;
   intro: string;
@@ -150,20 +152,26 @@ export const TUTORS: Tutor[] = [
     role: "Fourth sister · cheerful and energetic",
     subjects: "Motivation, PE & study habits",
     color: "#2f9e5b",
+    // Higher-resolution art. No mouth patch yet, so her mouth doesn't animate while talking.
     portrait: {
-      src: "/images/yotsuba-bust.jpg",
-      width: 447,
-      height: 447,
-      face: { x: 60, y: 100, w: 260, h: 260 },
-      card: { x: 0, y: 0, w: 335, h: 447 },
-      mouth: { src: "/images/yotsuba-bust-mouth.png", box: { x: 194, y: 254, w: 54, h: 36 } },
+      src: "/images/yotsuba-bust-hd.webp",
+      width: 405,
+      height: 757,
+      face: { x: 70, y: 140, w: 280, h: 280 },
+      stage: { x: 0, y: 0, w: 405, h: 560 },
+    },
+    avatar: {
+      src: "/images/yotsuba-avatar.webp",
+      width: 400,
+      height: 400,
+      face: { x: 30, y: 40, w: 340, h: 340 },
     },
     cardArt: {
-      src: "/images/yotsuba-art.webp",
-      width: 264,
-      height: 384,
-      face: { x: 110, y: 40, w: 90, h: 90 },
-      card: { x: 60, y: 15, w: 180, h: 240 },
+      src: "/images/yotsuba-art-hd.webp",
+      width: 565,
+      height: 800,
+      face: { x: 235, y: 100, w: 110, h: 110 },
+      card: { x: 150, y: 20, w: 330, h: 440 },
     },
     intro: "Let's go! Small steps, big energy — we've got this!",
     openers: [
